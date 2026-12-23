@@ -1,0 +1,25 @@
+const uri="ui://studio/tailor-v3.html",resource={uri,name:"小裁缝",_meta:{ui:{csp:{connectDomains:["https://*.oaiusercontent.com","https://chatgpt.com","https://files.openai.com"]}}},mimeType:"text/html;profile=mcp-app"},html=__EDITOR__
+const tool={name:"edit_images",description:"打开小裁缝 Tailor 图片编辑器。用户指定对话中生成或上传的图片时将对应文件按顺序传给 images，支持单素材裁剪和自由变换，在聊天卡片内选择或粘贴图片、拼接、裁剪、添加文字图层和下载。",inputSchema:{type:"object",properties:{images:{type:"array",items:{type:"object",properties:{download_url:{type:"string"},file_id:{type:"string"},mime_type:{type:"string"},file_name:{type:"string"}},required:["download_url","file_id"],additionalProperties:false}},image_ids:{type:"array",items:{type:"string"},description:"仅传用户指定且宿主授权的图片文件 ID，不可用时省略"}},additionalProperties:false},annotations:{readOnlyHint:true,openWorldHint:false,destructiveHint:false},_meta:{"openai/fileParams":["images"],ui:{resourceUri:uri},"openai/outputTemplate":uri}}
+export default {async fetch(req){
+if(new URL(req.url).pathname!='/mcp')return new Response(html,{headers:{'Content-Type':'text/html;charset=utf-8'}})
+const send=(status,data)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}})
+if(req.method!='POST')return send(405,{})
+try{
+const {id,method,params:p={}}=await req.json()
+ if(id===undefined)return send(202)
+ const reply={jsonrpc:'2.0',id}
+ let r
+ switch(method){
+ case 'server/discover':r={supportedVersions:['2026-07-28'],capabilities:{tools:{},resources:{}},serverInfo:{name:'tailor',version:'1.0.0'}};break
+ case 'initialize':r={protocolVersion:p.protocolVersion,capabilities:{tools:{},resources:{}},serverInfo:{name:'tailor',version:'0.1.0'}};break
+ case 'ping':r={};break
+ case 'resources/list':r={resources:[resource]};break
+ case 'resources/templates/list':r={resourceTemplates:[]};break
+ case 'resources/read':if(p.uri===uri)r={contents:[{...resource,text:html}]};break
+ case 'tools/list':r={tools:[tool]};break
+ case 'tools/call':if(p.name===tool.name)r={content:[{type:'text',text:'请在小裁缝卡片内编辑图片。'}],structuredContent:{ready:true},_meta:{...tool._meta,files:p.arguments?.images||[]}};break
+ default:return send(200,{...reply,error:{code:-32601,message:'Method not found'}})
+ }
+ return send(200,r?{...reply,result:r}:{...reply,error:{code:-32602,message:'Invalid parameters'}})
+ }catch{return send(400,{})}
+}}

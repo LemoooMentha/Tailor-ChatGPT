@@ -1,0 +1,169 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>小裁缝 Tailor</title><style>
+*{box-sizing:border-box}body{font:13px system-ui;color:#312b39;margin:0;padding:14px;background:#faf9fc}header,nav,footer,section{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:7px 0}b{font-size:17px;letter-spacing:2px;margin-right:auto}button,select,input{font:inherit;border:1px solid #dedbe5;background:white;color:inherit;border-radius:8px;padding:7px;max-width:100%}button{cursor:pointer}button:hover{background:#e7e1f5}.main{background:#614e85;color:white}.main:hover{background:#483862}main{height:clamp(310px,58vh,900px);background:radial-gradient(#d8d4e1 1px,transparent 1px) 0 0/14px 14px,#efedf4;display:grid;place-items:center;border-radius:12px;overflow:hidden}canvas{touch-action:none;background:repeating-conic-gradient(#eee 0 25%,white 0 50%) 0 0/16px 16px;cursor:move}small{color:#70697c}#layers{max-width:150px}#empty{text-align:center;line-height:2.6}#words{width:130px}#size{width:75px}[hidden]{display:none}input[type=range]{width:90px;accent-color:#614e85}#info{margin-right:auto}
+#stage{position:relative;background:#e9e8ed}#cv{background:none}#stack{position:absolute;right:8px;top:8px;width:min(216px,60%);max-height:94%;overflow:auto;background:white;padding:10px;border-radius:10px;box-shadow:0 5px 22px #32254120}#stack button{display:flex;align-items:center;gap:8px;width:100%;margin-top:5px;text-align:left;overflow:hidden;white-space:nowrap;cursor:grab}#stack button.active{background:#eee9f7;border-color:#9786b2}#stack canvas{width:34px;height:30px;pointer-events:none}#solo{width:min(94vw,820px);border:0;border-radius:14px;color:inherit}#solo::backdrop{background:#221c3066}#piece{display:block;margin:12px auto;max-width:100%;max-height:55vh;cursor:crosshair}button:hover{border-color:#9587aa}input[type=range]{padding:0}body{padding:8px}header b{letter-spacing:0}
+#bar label{white-space:nowrap;color:#635b70}#bar input{width:80px;font-variant-numeric:tabular-nums;color:#312b39}#bar{gap:16px}#font{max-width:180px}#ink{height:34px;padding:3px}#stack .ops{display:flex;gap:4px;position:sticky;bottom:0;background:white}#stack .ops button{justify-content:center;cursor:pointer;padding:6px 2px}button:disabled{opacity:.45}#typ input,#typ select{min-width:0}
+</style>
+<header><b>✂ 小裁缝 Tailor</b><button hidden id=lib>资料库</button><button onclick="undo()">↶ 撤销</button><button onclick="restore(R,U)">↷ 重做</button><button onclick="pick.click()">＋ 图片</button><input hidden id=pick type=file multiple accept="image/png,image/jpeg,image/webp"><button onclick="addText()">T 文字</button><button onclick="stack.hidden=!stack.hidden;panel()">图层 ☷</button></header>
+<nav><button onclick="joinPics(1)">等高横拼</button><button onclick="joinPics(0)">等宽竖拼</button><select id=ratio><option value=0>自由比例</option><option value=2.35>公众号 2.35:1</option><option value=1>1:1</option><option value=0.75>3:4</option><option value=1.77777778>16:9</option><option value=".5625">9:16</option></select><button id=cut onclick="crop()">画布裁剪</button><button onclick="single()">素材裁剪</button><button hidden id=cancel onclick="resetCrop()">取消</button></nav>
+<main id=stage><div id=empty><button class=main onclick="pick.click()">选择一张或多张图片</button><br>也可以拖入或粘贴图片</div><canvas hidden id=cv></canvas><aside id=stack hidden></aside></main>
+<dialog id=solo><b>裁剪当前素材</b><p>拖出保留范围，其他图层和画布尺寸保持不变。</p><canvas id=piece></canvas><footer><select id=aspect></select><button onclick="solo.close()">取消</button><button class=main onclick="applyPiece()">应用裁剪</button></footer></dialog>
+<section id=bar hidden><label>缩放 <input id=zoom type=number min=0.01 step=any> %</label><label>旋转 <input id=angle type=number step=any> °</label><label>透明度 <input id=alpha type=number min=0 max=100 step=any> %</label></section>
+<section hidden id=typ><input id=words placeholder="输入文字"><input type=color id=ink><input id=size type=number min=1 max=4096>px<select id=font><option value="sans-serif">无衬线</option><option value="serif">衬线</option><option value="monospace">等宽</option></select><button onclick="fontFiles.click()">＋ 导入字体</button><input hidden id=fontFiles type=file multiple accept=".ttf,.otf,.woff,.woff2"></section>
+<footer><small id=info></small><select id=fmt><option>PNG</option><option value="jpeg">JPG · 白底</option></select><button class=main onclick="save()">下载图片 ↓</button></footer><small id=tip>可从对话拖入或粘贴图片。关闭前请下载。</small>
+<script>
+if(parent!==window){
+window.addEventListener('message',e=>{if(e.source===parent&&e.data?.id===101&&e.data.result)parent.postMessage({jsonrpc:'2.0',method:'ui/notifications/initialized',params:{}},'*')})
+parent.postMessage({jsonrpc:'2.0',id:101,method:'ui/initialize',params:{appInfo:{name:'tailor',version:'0.1.0'},appCapabilities:{},protocolVersion:'2026-01-26'}},'*')}
+let L=[],i=0,W=1,H=1,R=[],U=[],box=null,drag=null
+const g=cv.getContext('2d'),cur=()=>L[i]
+const snapshot=()=>[L.map(a=>({...a})),i,W,H]
+function restore(from,to){if(box)return resetCrop();if(from.length){to.push(snapshot());[L,i,W,H]=from.pop();refresh()}}
+function remember(){R=[];U.push(snapshot());if(U.length>25)U.shift()}
+function undo(){if(box)return resetCrop();restore(U,R)}
+function transform(c,a){c.save();let x=a.x+a.w/2,y=a.y+a.h/2;c.translate(x,y);c.rotate((a.r||0)*Math.PI/180);c.translate(-x,-y)}
+function paint(c){for(let a of L){if(!a.im){c.font=(a.f.startsWith('TailorFont')?'':'bold ')+a.s+'px '+a.f;a.w=c.measureText(a.t).width;a.h=a.s*1.15}transform(c,a);c.globalAlpha=a.a;if(a.im)c.drawImage(a.im,...sourceRect(a),a.x,a.y,a.w,a.h);else{c.font=(a.f.startsWith('TailorFont')?'':'bold ')+a.s+'px '+a.f;c.textBaseline='top';c.fillStyle=a.color;c.fillText(a.t,a.x,a.y);a.w=c.measureText(a.t).width;a.h=a.s*1.15}c.restore()}c.globalAlpha=1}
+let k=1,ox=0,oy=0
+function sourceRect(a){return a.src||[0,0,a.im.width,a.im.height]}
+function draw(){
+g.resetTransform();g.clearRect(0,0,cv.width,cv.height);if(!cur())return
+g.save();g.translate(ox,oy);g.scale(k,k);g.save();g.beginPath();g.rect(0,0,W,H);g.clip()
+g.fillStyle='white';g.fillRect(0,0,W,H);g.fillStyle='#f1f0f3'
+let d=16/k;for(let y=0,j=0;y<H;y+=d,j++)for(let x=(j%2)*d;x<W;x+=2*d)g.fillRect(x,y,d,d)
+paint(g);g.restore();let a=box||cur();transform(g,a)
+g.lineWidth=3/k;g.strokeStyle='#7656ad';g.strokeRect(a.x,a.y,a.w,a.h)
+if(box){g.fillStyle='#15122488';g.beginPath();g.rect(0,0,W,H);g.rect(a.x,a.y,a.w,a.h);g.fill('evenodd')}
+else{g.fillStyle='white';for(let x of [a.x,a.x+a.w])for(let y of [a.y,a.y+a.h]){g.fillRect(x-8/k,y-8/k,16/k,16/k);g.strokeRect(x-8/k,y-8/k,16/k,16/k)}
+let x=a.x+a.w/2;g.beginPath();g.moveTo(x,a.y);g.lineTo(x,a.y-48/k);g.stroke();g.beginPath();g.arc(x,a.y-48/k,10/k,0,7);g.fill();g.stroke()}
+g.restore();g.restore()}
+function fit(){let w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;cv.width=w*2;cv.height=h*2;cv.style.width=w+'px';cv.style.height=h+'px';k=Math.max(.001,Math.min((cv.width-64)/W,(cv.height-144)/H));ox=(cv.width-W*k)/2;oy=(cv.height-H*k)/2;draw()}
+function refresh(){let a=cur();cv.hidden=bar.hidden=!a;empty.hidden=!!a;typ.hidden=!a||!!a.im;info.textContent=a?W+' × '+H+' px':''
+if(a){angle.value=a.r||0;zoom.value=percent(a);alpha.value=round2(a.a*100);if(!a.im){words.value=a.t;ink.value=a.color;size.value=a.s;font.value=a.f}}fit();panel()}
+window.onresize=fit
+function valid(w,h){if(w>16384||h>16384||w*h>32000000){tip.textContent='尺寸过大，请换小图。';return false}return true}
+async function load(files){resetCrop();remember();for(let file of [...files]){if(!/^image\/(png|jpeg|webp)$/.test(file.type))continue
+try{let im=await createImageBitmap(file);if(!valid(im.width,im.height))continue;if(!L.length){W=im.width;H=im.height}
+let k=Math.min(1,W/im.width,H/im.height),w=im.width*k,h=im.height*k;i=L.push({im,name:file.name,x:(W-w)/2,y:(H-h)/2,w,h,a:1})-1}catch{tip.textContent='图片读取失败'}}refresh()}
+pick.onchange=()=>{load(pick.files);pick.value=''}
+ondragover=e=>e.preventDefault();ondrop=e=>{e.preventDefault();load(e.dataTransfer.files)};onpaste=e=>{if(e.clipboardData.files.length)load(e.clipboardData.files)}
+function addText(){if(!L.length)return;resetCrop();remember();i=L.push({t:'双击修改',baseSize:Math.max(1,Math.round(H/10)),s:Math.max(1,Math.round(H/10)),x:W*.1,y:H*.35,a:1,color:'#ffffff',f:'sans-serif'})-1;refresh();words.select()}
+cv.ondblclick=()=>{if(!cur().im)words.select()}
+function move(d){if(!L[i+d])return;remember();L.splice(i+d,0,L.splice(i,1)[0]);i+=d;refresh()}
+function removeLayer(){resetCrop();remember();L.splice(i,1);i=Math.max(0,i-1);refresh()}
+let fontCounter=0
+fontFiles.onchange=async()=>{
+let target=cur(),files=Array.from(fontFiles.files),loaded=[],bad=[]
+fontFiles.value=''
+for(let file of files){
+try{
+if(!/\.(ttf|otf|woff2?)$/i.test(file.name))throw Error()
+let family='TailorFont'+(++fontCounter)
+let face=await new FontFace(family,await file.arrayBuffer()).load()
+document.fonts.add(face)
+font.add(new Option(file.name,family));loaded.push(family)
+}catch{bad.push(file.name)}}
+if(loaded.length&&target===cur()&&target&&!target.im){remember();target.f=loaded[0];refresh()}
+tip.textContent=[loaded.length?'已导入 '+loaded.length+' 款字体，仅本次打开有效。':'',bad.length?'无法加载 '+bad.join('、')+'，请使用 TTF、OTF、WOFF 或 WOFF2。':''].join(' ')
+}
+const round2=n=>Math.round(n*100)/100
+function percent(a){return Math.max(.01,round2(a.im?a.w/sourceRect(a)[2]*100:a.s/a.baseSize*100))}
+for(let el of [words,ink,size,font,zoom,alpha,angle]){
+let started=false
+el.onchange=el.onblur=()=>{started=false;if(cur()){zoom.value=percent(cur());angle.value=cur().r||0;alpha.value=round2(cur().a*100);if(!cur().im)size.value=cur().s}}
+el.oninput=()=>{
+let a=cur();if(!a||el.type==='number'&&(el.value===''||!el.validity.valid))return
+if(!started){remember();started=true}
+if(el===angle)a.r=+angle.value
+else if(el===alpha)a.a=alpha.value/100
+else if(el===zoom&&a.im){let w=sourceRect(a)[2]*zoom.value/100,h=sourceRect(a)[3]*zoom.value/100;a.x+=(a.w-w)/2;a.y+=(a.h-h)/2;a.w=w;a.h=h}
+else if(!a.im){a.t=words.value;a.color=ink.value;a.f=font.value
+if(el===zoom||el===size){let old=a.s;a.s=el===zoom?Math.max(1,Math.min(4096,Math.round(a.baseSize*zoom.value/100))):+size.value
+if(el===zoom){a.x+=a.w*(1-a.s/old)/2;a.y+=a.h*(1-a.s/old)/2;size.value=a.s}else zoom.value=percent(a)}}
+draw();panel()}}
+function joinPics(horizontal){let pics=L.filter(a=>a.im);if(pics.length<2){tip.textContent='请先添加至少两张图。';return}
+resetCrop();let edge=Math.max(...pics.map(a=>horizontal?sourceRect(a)[3]:sourceRect(a)[2])),pos=0
+let changes=pics.map(a=>{let k=edge/(horizontal?sourceRect(a)[3]:sourceRect(a)[2]),w=Math.max(1,Math.round(sourceRect(a)[2]*k)),h=Math.max(1,Math.round(sourceRect(a)[3]*k)),p={r:0,x:horizontal?pos:0,y:horizontal?0:pos,w,h};pos+=horizontal?w:h;return p})
+if(!valid(edge,pos))return;remember();pics.forEach((a,j)=>Object.assign(a,changes[j]));W=horizontal?pos:edge;H=horizontal?edge:pos;refresh()}
+function resetCrop(){box=null;cut.textContent='画布裁剪';cancel.hidden=true;cv.style.cursor='move';tip.textContent='拖四角缩放，拖圆点旋转。按住 Alt 可移动已选图层。';draw()}
+function crop(){if(!L.length)return;if(!box){box={x:0,y:0,w:W,h:H};let r=+ratio.value;if(r){box.w=Math.min(W,H*r);box.h=box.w/r;box.x=(W-box.w)/2;box.y=(H-box.h)/2}cut.textContent='确认裁剪';cancel.hidden=false;tip.textContent='拖出保留区域，再点确认裁剪。';cv.style.cursor='crosshair';draw();return}
+if(box.w<1||box.h<1)return;remember();for(let a of L){a.x-=Math.round(box.x);a.y-=Math.round(box.y)}W=Math.round(box.w);H=Math.round(box.h);resetCrop();refresh()}
+ratio.onchange=()=>{if(box)resetCrop();crop()}
+function panel(){
+if(stack.hidden)return
+stack.innerHTML='<strong>图层 · 拖动排序</strong><span style="float:right;cursor:pointer" onclick="stack.hidden=true">✕</span>'
+L.forEach((a,j)=>{
+let b=document.createElement('button');b.draggable=true;b.className=i===j?'active':''
+let t=document.createElement('canvas');t.width=68;t.height=60
+let c=t.getContext('2d');if(a.im){let s=Math.min(68/a.w,60/a.h);c.drawImage(a.im,...sourceRect(a),34-a.w*s/2,30-a.h*s/2,a.w*s,a.h*s)}else{c.font='40px serif';c.fillText('T',20,45)}
+b.append(t,a.name||a.t);b.onclick=()=>{i=j;refresh()}
+b.ondragstart=e=>e.dataTransfer.setData('application/x-tailor',String(j))
+b.ondragover=e=>{e.preventDefault();b.style.borderColor='#7656ad'}
+b.ondragleave=()=>b.style.borderColor=''
+b.ondrop=e=>{let v=e.dataTransfer.getData('application/x-tailor');if(!v)return;e.preventDefault();e.stopPropagation();remember();L.splice(j,0,L.splice(+v,1)[0]);i=j;refresh()}
+stack.insertBefore(b,stack.children[2]||null)})
+if(L.length)stack.insertAdjacentHTML('beforeend','<div class=ops><button onclick="move(1)" '+(i===L.length-1?'disabled':'')+'>上移</button><button onclick="move(-1)" '+(!i?'disabled':'')+'>下移</button><button onclick="removeLayer()">删除</button></div>')
+else stack.insertAdjacentHTML('beforeend','<p>暂无图层</p>')
+}
+function local(a,x,y){let u=x-a.x-a.w/2,v=y-a.y-a.h/2,r=(a.r||0)*Math.PI/180;return [u*Math.cos(r)+v*Math.sin(r),v*Math.cos(r)-u*Math.sin(r)]}
+function mode(a,x,y){let [u,v]=local(a,x,y);if(Math.hypot(u,v+a.h/2+48/k)<21/k)return 'rotate'
+if(Math.hypot(Math.abs(u)-a.w/2,Math.abs(v)-a.h/2)<18/k)return 'scale'
+return Math.abs(u)<=a.w/2&&Math.abs(v)<=a.h/2?'move':''}
+function point(e){let r=cv.getBoundingClientRect(),x=((e.clientX-r.left)*2-ox)/k,y=((e.clientY-r.top)*2-oy)/k;return box?[Math.min(W,Math.max(0,x)),Math.min(H,Math.max(0,y))]:[x,y]}
+cv.onpointerdown=e=>{
+let [x,y]=point(e),m=box?'crop':mode(cur(),x,y)
+if(!box&&(!m||m==='move'&&!e.altKey)){let j=L.findLastIndex(a=>mode(a,x,y)==='move');if(j<0&&!m)return;if(j>=0){i=j;refresh()}m='move'}
+let a=cur(),cx=a.x+a.w/2,cy=a.y+a.h/2
+drag={x,y,m,cx,cy,a:{...a},dist:Math.max(.01,Math.hypot(x-cx,y-cy)),rad:Math.atan2(y-cy,x-cx)};cv.setPointerCapture(e.pointerId)}
+function rect(x,y,u,v,r){let w=Math.abs(x-u),h=Math.abs(y-v);if(r){w=Math.min(w,h*r);h=w/r}return {x:x-(u<x?w:0),y:y-(v<y?h:0),w,h}}
+cv.onpointermove=e=>{
+let [x,y]=point(e)
+if(!drag){cv.style.cursor=box?'crosshair':({rotate:'grab',scale:'nwse-resize',move:'move'}[mode(cur(),x,y)]||'default');return}
+let {m,cx,cy,a,dist,rad}=drag,b=cur()
+if(box){box=rect(drag.x,drag.y,x,y,+ratio.value);draw();return}
+if(!drag.saved){remember();drag.saved=true}
+if(m==='move'){b.x=Math.round(a.x+x-drag.x);b.y=Math.round(a.y+y-drag.y)}
+if(m==='rotate'){let r=(a.r||0)+(Math.atan2(y-cy,x-cx)-rad)*180/Math.PI;b.r=((Math.round(r/(e.shiftKey?15:1))*(e.shiftKey?15:1)+540)%360)-180;angle.value=b.r;}
+if(m==='scale'){let s=Math.max(.002,Math.hypot(x-cx,y-cy)/dist)
+if(a.im){b.w=a.w*s;b.h=a.h*s;zoom.value=percent(b)}
+else{b.s=Math.min(4096,Math.max(1,Math.round(a.s*s)));size.value=b.s;zoom.value=percent(b);b.w=a.w*b.s/a.s;b.h=b.s*1.15}
+b.x=cx-b.w/2;b.y=cy-b.h/2}
+draw()}
+cv.onpointerup=cv.onpointercancel=()=>{drag=null;panel()}
+aspect.innerHTML=ratio.innerHTML
+let selection,start
+function single(){if(!cur()?.im){tip.textContent='请先选中图片图层';return}
+resetCrop();let [,,w,h]=sourceRect(cur()),q=Math.min(1500/w,980/h);piece.width=Math.max(1,Math.round(w*q));piece.height=Math.max(1,Math.round(h*q));aspect.value='0';solo.showModal();aspect.onchange()}
+aspect.onchange=()=>{let [,,w,h]=sourceRect(cur()),r=+aspect.value||w/h,u=Math.min(w,h*r),v=u/r;selection={x:(w-u)/2,y:(h-v)/2,w:u,h:v};showPiece()}
+function showPiece(){let c=piece.getContext('2d'),a=cur(),[,,w,h]=sourceRect(a),{x,y,w:u,h:v}=selection;c.setTransform(piece.width/w,0,0,piece.height/h,0,0);c.clearRect(0,0,w,h);c.drawImage(a.im,...sourceRect(a),0,0,w,h);c.beginPath();c.rect(0,0,w,h);c.rect(x,y,u,v);c.fillStyle='#14102299';c.fill('evenodd');c.strokeStyle='white';c.lineWidth=2*w/piece.clientWidth||1;if(!Number.isFinite(c.lineWidth))c.lineWidth=1;c.strokeRect(x,y,u,v)}
+function coords(e){let r=piece.getBoundingClientRect(),[,,w,h]=sourceRect(cur());return [Math.min(w,Math.max(0,(e.clientX-r.left)*w/r.width)),Math.min(h,Math.max(0,(e.clientY-r.top)*h/r.height))]}
+piece.onpointerdown=e=>{start=coords(e);piece.setPointerCapture(e.pointerId)}
+piece.onpointermove=e=>{if(start){selection=rect(...start,...coords(e),+aspect.value);showPiece()}}
+piece.onpointerup=piece.onpointercancel=()=>start=null
+function applyPiece(){let a=cur(),[X,Y,W0,H0]=sourceRect(a),{x,y,w,h}=selection
+if(w<1||h<1)return
+remember();let sx=a.w/W0,sy=a.h/H0,u=(x+w/2-W0/2)*sx,v=(y+h/2-H0/2)*sy,r=(a.r||0)*Math.PI/180
+a.x+=(a.w-w*sx)/2+u*Math.cos(r)-v*Math.sin(r);a.y+=(a.h-h*sy)/2+v*Math.cos(r)+u*Math.sin(r)
+a.src=[X+x,Y+y,w,h];a.w=w*sx;a.h=h*sy;solo.close();refresh()}
+function save(){if(!L.length)return;if(box){tip.textContent='请先确认或取消裁剪';return}let out=document.createElement('canvas');out.width=W;out.height=H;let c=out.getContext('2d'),ext=fmt.value.toLowerCase();if(ext==='jpeg'){c.fillStyle='white';c.fillRect(0,0,W,H)}paint(c);out.toBlob(b=>{if(!b){tip.textContent='导出失败，请减小尺寸';return}let a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='小裁缝.'+ext;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)},'image/'+ext,.96)}
+
+onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'&&e.target.tagName!=='INPUT'){e.preventDefault();e.shiftKey?restore(R,U):undo()}}
+const seen=new Set()
+let queue=Promise.resolve()
+function receive(files=[]){for(let f of files||[]){
+let id=f.file_id||f.fileId||f.id||f;if(typeof id!=='string'||seen.has(id))continue
+seen.add(id);queue=queue.then(async()=>{try{
+let url=f.download_url||f.downloadUrl
+if(!url){let u=await window.openai.getFileDownloadUrl({fileId:id});url=u.downloadUrl||u.url||u}
+let link=new URL(url)
+if(link.protocol!=='https:'||!/(^|\.)(oaiusercontent\.com|chatgpt\.com|files\.openai\.com)$/.test(link.hostname))throw Error()
+let res=await fetch(link,{credentials:'omit'});if(!res.ok)throw Error()
+let b=await res.blob(),type=f.mime_type||b.type
+if(!['image/jpeg','image/webp','image/png'].includes(type))throw Error()
+await load([new File([b],f.file_name||'对话图片',{type})])
+}catch{seen.delete(id);tip.textContent='未能读取授权图片，请从对话拖入或复制粘贴。'}})}}
+function input(p){receive(p?.images);receive(p?.image_ids)}
+function sync(){lib.hidden=!window.openai?.selectFiles;input(window.openai?.toolInput);receive(window.openai?.toolResponseMetadata?.files)}
+lib.onclick=async()=>{try{let f=await window.openai.selectFiles();receive(f.files||f)}catch{tip.textContent='可直接拖入图片'}}
+addEventListener('openai:set_globals',sync);sync()
+addEventListener('message',e=>{if(e.source!==parent)return;let p=e.data?.params;if(e.data?.method==='ui/notifications/tool-input')input(p?.arguments);if(e.data?.method==='ui/notifications/tool-result')receive(p?._meta?.files)})
+</script>
